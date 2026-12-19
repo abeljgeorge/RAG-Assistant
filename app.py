@@ -57,12 +57,39 @@ except Exception:
     st.error("Couldn't open the document index. Build it locally with `python rag_system.py` and commit the chroma_db folder.")
     st.stop()
 
+
+def show_workflow(trace):
+    """Show how one answer was made: the steps answer_query ran, with timings and results."""
+    if not trace:
+        return
+    steps = {t["step"]: t for t in trace}
+    total = sum(t["seconds"] for t in trace)
+    with st.expander(f"How this answer was found ({total:.1f}s)"):
+        if "embed" in steps:
+            e = steps["embed"]
+            st.markdown(f"**1. Embed the question**: `{e['model']}`, {e['dimensions']} numbers, {e['seconds']}s")
+        if "retrieve" in steps:
+            r = steps["retrieve"]
+            st.markdown(
+                f"**2. Search the index**: the {r['top_k']} closest of {r['index_size']} chunks, {r['seconds']}s "
+                "(lower distance = closer match)"
+            )
+            for n, hit in enumerate(r["hits"], 1):
+                st.markdown(f"{n}. *{hit['source']}*, distance {hit['distance']}")
+                st.text(hit["text"])
+        if "generate" in steps:
+            g = steps["generate"]
+            note = " (fallback: the main model's daily quota is used up)" if g["fallback"] else ""
+            st.markdown(f"**3. Write the answer from those chunks**: `{g['model']}`{note}, {g['seconds']}s")
+
+
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
+        show_workflow(message.get("trace"))
 
 if prompt := st.chat_input("Ask a question about BAKA's policies"):
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -70,9 +97,10 @@ if prompt := st.chat_input("Ask a question about BAKA's policies"):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
+        trace = []
         with st.spinner("Searching the policies..."):
             try:
-                answer, _, _ = answer_query(collection, prompt)
+                answer, _, _ = answer_query(collection, prompt, trace=trace)
             except Exception as e:
                 logging.exception("answer_query failed")
                 if is_daily_quota_error(e):
@@ -80,4 +108,5 @@ if prompt := st.chat_input("Ask a question about BAKA's policies"):
                 else:
                     answer = "Sorry, something went wrong while answering. Please try again in a moment."
         st.markdown(answer)
-    st.session_state.messages.append({"role": "assistant", "content": answer})
+        show_workflow(trace)
+    st.session_state.messages.append({"role": "assistant", "content": answer, "trace": trace})

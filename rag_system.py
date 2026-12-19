@@ -118,20 +118,49 @@ def build_index():
     return collection
 
 
-def answer_query(collection, query):
+def answer_query(collection, query, trace=None):
+    """Answer a question from the index. Returns (answer, retrieved_chunks, model_used).
+
+    If `trace` is a list, one dict per pipeline step is appended to it (what ran,
+    how long it took, what it found), so a UI can show how the answer was made.
+    """
+    started = time.perf_counter()
     query_embedding = embed_texts([query], task_type="RETRIEVAL_QUERY")[0]
-    results = collection.query(query_embeddings=[query_embedding], n_results=TOP_K)
+    _trace(trace, "embed", started, model=EMBEDDING_MODEL, dimensions=len(query_embedding))
+
+    started = time.perf_counter()
+    results = collection.query(
+        query_embeddings=[query_embedding],
+        n_results=TOP_K,
+        include=["documents", "metadatas", "distances"],
+    )
     retrieved_chunks = results["documents"][0]
     retrieved_metadatas = results["metadatas"][0]
+    _trace(
+        trace, "retrieve", started,
+        index_size=collection.count(),
+        top_k=TOP_K,
+        hits=[
+            {"source": meta["source"].strip(), "distance": round(dist, 3), "text": chunk}
+            for chunk, meta, dist in zip(retrieved_chunks, retrieved_metadatas, results["distances"][0])
+        ],
+    )
 
     context = "\n\n---\n\n".join(
         f"[Source: {meta['source']}]\n{chunk}"
         for chunk, meta in zip(retrieved_chunks, retrieved_metadatas)
     )
-
     contents = f"Context:\n{context}\n\nQuestion: {query}"
+
+    started = time.perf_counter()
     text, model = _generate(contents)
+    _trace(trace, "generate", started, model=model, fallback=model != GENERATION_MODEL)
     return text, retrieved_chunks, model
+
+
+def _trace(trace, step, started, **details):
+    if trace is not None:
+        trace.append({"step": step, "seconds": round(time.perf_counter() - started, 2), **details})
 
 
 _primary_exhausted_at = None
@@ -161,3 +190,23 @@ def _generate(contents):
                 print(f"{GENERATION_MODEL} daily quota used up; falling back to {FALLBACK_MODEL}.")
                 continue
             raise
+
+
+def main():
+    """Terminal Q&A. Builds the index from Drive first if chroma_db/ is empty."""
+    collection = build_index()
+    print("\nRAG system ready. Type a question (or 'exit' to quit).\n")
+
+    while True:
+        query = input("You: ").strip()
+        if query.lower() in ("exit", "quit"):
+            break
+        if not query:
+            continue
+
+        answer, _, model = answer_query(collection, query)
+        print(f"\nAssistant ({model}): {answer}\n")
+
+
+if __name__ == "__main__":
+    main()
