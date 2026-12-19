@@ -15,6 +15,10 @@ logging.getLogger("google_genai.models").setLevel(logging.ERROR)
 
 EMBEDDING_MODEL = "gemini-embedding-001"
 GENERATION_MODEL = "gemini-3.8-flash"
+# Used when GENERATION_MODEL's daily quota is used up. Quotas are per model, so this has its own.
+FALLBACK_MODEL = "gemini-3.5-flash-lite"
+# After the primary hits its daily quota, skip it for this long before trying it again.
+PRIMARY_COOLDOWN_SECONDS = 3600
 CHROMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chroma_db")
 COLLECTION_NAME = "drive_docs"
 TOP_K = 5
@@ -36,13 +40,18 @@ MAX_RETRIES = 5
 RETRYABLE_CODES = {429, 500, 503, 504}
 
 
+def is_daily_quota_error(exc):
+    """True for a 429 from a per-day quota: retrying can't help until the quota resets."""
+    return isinstance(exc, errors.APIError) and exc.code == 429 and "PerDay" in str(exc)
+
+
 def _call_with_retry(fn, *args, **kwargs):
     delay = 2
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             return fn(*args, **kwargs)
         except errors.APIError as e:
-            if e.code not in RETRYABLE_CODES or attempt == MAX_RETRIES:
+            if e.code not in RETRYABLE_CODES or attempt == MAX_RETRIES or is_daily_quota_error(e):
                 raise
             print(f"[{e.code}] {e.message} - retrying in {delay}s (attempt {attempt}/{MAX_RETRIES})...")
             time.sleep(delay)
@@ -120,32 +129,35 @@ def answer_query(collection, query):
         for chunk, meta in zip(retrieved_chunks, retrieved_metadatas)
     )
 
-    response = _call_with_retry(
-        get_client().models.generate_content,
-        model=GENERATION_MODEL,
-        contents=f"Context:\n{context}\n\nQuestion: {query}",
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.2,
-        ),
+    contents = f"Context:\n{context}\n\nQuestion: {query}"
+    text, model = _generate(contents)
+    return text, retrieved_chunks, model
+
+
+_primary_exhausted_at = None
+
+
+def _generate(contents):
+    """Answer with GENERATION_MODEL, falling back to FALLBACK_MODEL when its daily quota is used up.
+
+    Returns (text, model_used). Raises the fallback's error if both are exhausted.
+    """
+    global _primary_exhausted_at
+    config = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, temperature=0.2)
+    primary_cooling = (
+        _primary_exhausted_at is not None
+        and time.time() - _primary_exhausted_at < PRIMARY_COOLDOWN_SECONDS
     )
-    return response.text, retrieved_chunks
-
-
-def main():
-    collection = build_index()
-    print("\nRAG system ready. Type a question (or 'exit' to quit).\n")
-
-    while True:
-        query = input("You: ").strip()
-        if query.lower() in ("exit", "quit"):
-            break
-        if not query:
-            continue
-
-        answer, _ = answer_query(collection, query)
-        print(f"\nAssistant: {answer}\n")
-
-
-if __name__ == "__main__":
-    main()
+    models = [FALLBACK_MODEL] if primary_cooling else [GENERATION_MODEL, FALLBACK_MODEL]
+    for model in models:
+        try:
+            response = _call_with_retry(
+                get_client().models.generate_content, model=model, contents=contents, config=config
+            )
+            return response.text, model
+        except errors.APIError as e:
+            if model == GENERATION_MODEL and is_daily_quota_error(e):
+                _primary_exhausted_at = time.time()
+                print(f"{GENERATION_MODEL} daily quota used up; falling back to {FALLBACK_MODEL}.")
+                continue
+            raise

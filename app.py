@@ -14,7 +14,7 @@ import os
 
 import streamlit as st
 
-from rag_system import answer_query, get_client, load_collection
+from rag_system import answer_query, get_client, is_daily_quota_error, load_collection
 
 st.set_page_config(page_title="BAKA Policy Assistant", page_icon="💬")
 
@@ -72,9 +72,12 @@ if prompt := st.chat_input("Ask a question about BAKA's policies"):
     with st.chat_message("assistant"):
         with st.spinner("Searching the policies..."):
             try:
-                answer, _ = answer_query(collection, prompt)
-            except Exception:
+                answer, _, _ = answer_query(collection, prompt)
+            except Exception as e:
                 logging.exception("answer_query failed")
-                answer = "Sorry, something went wrong while answering. Please try again in a moment."
+                if is_daily_quota_error(e):
+                    answer = "The assistant has reached its daily question limit. Please try again tomorrow."
+                else:
+                    answer = "Sorry, something went wrong while answering. Please try again in a moment."
         st.markdown(answer)
     st.session_state.messages.append({"role": "assistant", "content": answer})

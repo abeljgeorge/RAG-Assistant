@@ -28,7 +28,7 @@ os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from rag_system import answer_query, build_index  # noqa: E402
+from rag_system import answer_query, build_index, is_daily_quota_error  # noqa: E402
 
 _QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-"})
 
@@ -106,26 +106,33 @@ def main():
 
     for i, q in enumerate(todo, 1):
         print(f"[{i}/{len(todo)}] {q['id']} ({q['category']}): {q['question']}")
-        record = {**q, "answer": None, "retrieved_chunks": [], "evidence_hits": {}, "evidence_all_retrieved": None, "error": None}
+        record = {**q, "answer": None, "retrieved_chunks": [], "evidence_hits": {}, "evidence_all_retrieved": None, "model": None, "error": None}
+        quota_exhausted = False
         try:
-            answer, chunks = answer_query(collection, q["question"])
+            answer, chunks, model = answer_query(collection, q["question"])
             hits = evidence_hits(q["evidence"], chunks)
             record.update(
                 answer=answer,
+                model=model,
                 retrieved_chunks=chunks,
                 evidence_hits=hits,
                 evidence_all_retrieved=all(hits.values()) if hits else None,
             )
-            print(f"    -> {answer.strip()[:160]}")
+            print(f"    [{model}] -> {answer.strip()[:160]}")
             if hits:
                 print(f"    evidence retrieved: {sum(hits.values())}/{len(hits)}")
         except Exception as e:  # record and keep going; a rerun retries it
             record["error"] = f"{type(e).__name__}: {e}"
-            print(f"    ERROR {record['error']}")
+            quota_exhausted = is_daily_quota_error(e)
+            print(f"    ERROR {record['error'][:200]}")
 
         results[q["id"]] = record
         order = {q["id"]: n for n, q in enumerate(questions)}
         save_json(args.out, sorted(results.values(), key=lambda r: order.get(r["id"], 1e9)))
+
+        if quota_exhausted:
+            print(f"\nDaily quota exhausted: stopping with {len(todo) - i} question(s) not run. Rerun after the reset.")
+            break
 
         if i < len(todo):
             time.sleep(args.sleep)
