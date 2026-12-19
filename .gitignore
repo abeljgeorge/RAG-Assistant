@@ -1,9 +1,15 @@
-/.env
+# Secrets
+.env
+.streamlit/secrets.toml
+credentials.json
+token.json
 /baka-ai-product-design-9847894327e7.json
-/chroma_db
-/test1.ipynb
-/test1.py
-/test_drive.py
-/venv
+
+# Python
+__pycache__/
 /venv314
-/__pycache__
+
+# Local scratch
+/test_drive.py
+
+# chroma_db/ is intentionally tracked: the deployed app reads the pre-built index.

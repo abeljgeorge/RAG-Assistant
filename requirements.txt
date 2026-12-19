@@ -1,0 +1,8 @@
+# Runtime dependencies for app.py (Streamlit Community Cloud).
+# chromadb is pinned to the version that built chroma_db/, so the cloud can read it.
+streamlit==1.68.0
+chromadb==1.5.9
+google-genai==2.28.0
+python-dotenv==1.2.4
+# Newer SQLite for ChromaDB on Linux; no Windows build, so skipped locally.
+pysqlite3-binary; sys_platform == "linux"
