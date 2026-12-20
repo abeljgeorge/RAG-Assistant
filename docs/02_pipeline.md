@@ -27,7 +27,9 @@ workflow panel in the app shows steps 5–7 live for each question.
   message.
 - **Why a service account:** no browser login, so indexing can run unattended.
 - **Note:** a Docs export flattens tables to one cell per line,
-  tab-separated.
+  tab-separated. So each Google Doc is also exported as **Markdown**, which
+  keeps a table row on one line; it is used only to build table chunks
+  (step 2).
 
 ## Step 2 — Chunk
 
@@ -38,10 +40,13 @@ workflow panel in the app shows steps 5–7 live for each question.
 - **Why these sizes:** policy documents are dense with short facts (times,
   amounts, conditions). Small chunks keep each fact close to its own
   embedding. The overlap keeps a sentence that crosses a boundary findable.
-  The result is 86 chunks for about 30 pages.
-- **Known weakness:** a chunk can hold several table rows. Their embedding is
-  a mix of all of them, and a question about one row can miss it (q15 in the
-  eval).
+  The result is 86 text chunks for about 30 pages.
+- **Table chunks:** in the plain-text export a table becomes one cell per
+  line, so a chunk mixes fragments of several rows and a question about one
+  row can miss it (q15 in the eval). `chunking.table_chunks()` adds **one
+  extra chunk per table**: the document title and section heading, then the
+  rows one per line (`cell | cell`). The text chunks are unchanged. 3 tables
+  give 3 chunks, so the index holds **89**.
 
 ## Steps 3–4 — Embed and store
 
@@ -87,7 +92,7 @@ stores the trace with each message and shows it in a **"How this answer was
 found (N s)"** expander under the answer:
 
 1. **Embed the question:** model, vector size, time.
-2. **Search the index:** "the 5 closest of 86 chunks", then each chunk with
+2. **Search the index:** "the 5 closest of 89 chunks", then each chunk with
    its source document, distance and full text.
 3. **Write the answer from those chunks:** the model that answered, with a
    note when it was the fallback, and the time.

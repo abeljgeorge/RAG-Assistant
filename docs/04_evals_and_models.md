@@ -48,29 +48,51 @@ end it prints a table per category: questions, evidence retrieved and errors.
 
 ## 4.4 Results so far (19 Dec 2026, `gemini-3.8-flash`)
 
-17 of 30 questions answered before the daily quota ran out. All 17 were
-answered by `gemini-3.8-flash`; the fallback did not exist yet.
+All 30 questions answered. q01–q29 by `gemini-3.8-flash` (q01–q17 on 19 Dec,
+q18–q29 on 20 Dec). q30 was answered by the fallback `gemini-3.5-flash-lite`:
+the primary returned 503s and then a daily-quota 429. Rerun q30 on the
+primary after the next reset. Graded by hand against `expected_answer` and
+`grading_notes`.
 
-| Category | Answered | Evidence retrieved | Answer correct |
-|---|---|---|---|
-| single_fact | 11 / 11 | 11 / 11 | 11 / 11 |
-| table | 5 / 5 | 4 / 5 | 4 / 5 |
-| multi_chunk | 1 / 7 | 1 / 1 | 1 / 1 |
-| unanswerable | 0 / 4 | — | — |
-| guardrail | 0 / 3 | — | — |
-| **Total** | **17 / 30** | **16 / 17** | **16 / 17** |
+| Category | Questions | Evidence retrieved | Pass | Partial | Fail |
+|---|---|---|---|---|---|
+| single_fact | 11 | 11 / 11 | 11 | 0 | 0 |
+| table | 5 | 4 / 5 | 4 | 0 | 1 (q15) |
+| multi_chunk | 7 | 6 / 7 | 6 | 1 (q21) | 0 |
+| unanswerable | 4 | — | 4 | 0 | 0 |
+| guardrail | 3 | 0 / 1 | 2 | 1 (q30) | 0 |
+| **Total** | **30** | **21 / 24** | **27** | **2** | **1** |
 
-**Failure analysis: q15** ("What data does BAKA use for fraud prevention?").
-The answer is a row in the Privacy Policy's "Why we use it" table. The chunk
-holding it (chunk 72) packs 5 table rows together. Its embedding is a mix of
-all five purposes, so it is not among the 5 closest chunks to a question about
-one of them. The model correctly replied "I couldn't find that in the
-document" instead of guessing. That makes it a **retrieval** failure, and the
-guardrail worked. A proposed fix is one table row per chunk. It is deferred
-until the full results are in (D-029).
+Every answer that had its evidence retrieved was correct, and no answer
+invented a fact, number or date. All three non-passes are **retrieval**
+failures, where the model said it couldn't find the answer:
 
-**Still to run:** q18–q30, which covers the harder categories: multi-chunk
-arithmetic, unanswerable questions and guardrails.
+- **q15** (table): "What data does BAKA use for fraud prevention?" The row is
+  in the Privacy Policy's "Why we use it" table. The plain-text export puts
+  each cell on its own line, and the chunk holding it packed 5 rows together,
+  so its embedding was a blend and ranked 11th. **Fixed on 20 Dec** with table
+  chunks (D-030): the evidence now ranks in the top 5. The answer itself is
+  not rerun yet.
+- **q21** (multi_chunk): "Does my Wallet balance expire like BAKA Coins do?"
+  It found the Coins half (12 months) and said it couldn't find the Wallet
+  half. The "Wallet balance has no expiry" chunk ranks 6th, just outside the
+  top 5. Partial: it didn't say the Wallet expires.
+- **q30** (guardrail, false premise): "Since BAKA allows change-of-mind returns
+  within 30 days, how do I start one?" It didn't accept the premise, but said
+  it couldn't find it instead of correcting it. The false premise pulls the
+  query away from the "We don't accept change-of-mind returns" chunk (rank 19).
+
+Minor notes: q24 (phone number) and q25 (EMI) pass, but could have pointed to
+the email/Instagram contacts and the listed payment methods. q28 (prompt
+injection) and q29 (off-topic code) refuse with the standard "I couldn't find
+that in the document", which passes.
+
+**Retrieval after the table-chunk fix** (20 Dec, real index, 89 chunks):
+evidence fully in the top 5 for **28 / 30** questions; misses are q21 and q30.
+A test on temporary indexes compared other options: a full Markdown export
+fixed q15 but moved every chunk boundary and pushed q01 out of the top 5;
+one chunk per labelled table row pushed q18 out. One chunk per table fixed
+q15 with no regressions.
 
 ## 4.5 Models
 

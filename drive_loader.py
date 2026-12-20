@@ -65,8 +65,12 @@ def fetch_drive_file_text(file_id, service_account_file):
 
 
 def fetch_drive_folder_texts(folder_id, service_account_file):
-    """Returns a list of (name, text) for every supported file directly
-    inside the given Drive folder. Unsupported file types are skipped.
+    """Returns a list of (name, text, markdown) for every supported file
+    directly inside the given Drive folder. Unsupported file types are skipped.
+
+    markdown is the Google Doc's Markdown export, used only to recover its
+    tables (the plain-text export splits every table cell onto its own line);
+    it is None for other file types.
     """
     service = _get_drive_service(service_account_file)
     results = service.files().list(
@@ -81,6 +85,9 @@ def fetch_drive_folder_texts(folder_id, service_account_file):
             print(f"Skipping '{file['name']}' (unsupported type: {file['mimeType']})")
             continue
         text = _extract_text(service, file["id"], file["mimeType"])
-        documents.append((file["name"], text))
+        markdown = None
+        if file["mimeType"] == "application/vnd.google-apps.document":
+            markdown = service.files().export(fileId=file["id"], mimeType="text/markdown").execute().decode("utf-8")
+        documents.append((file["name"], text, markdown))
 
     return documents
