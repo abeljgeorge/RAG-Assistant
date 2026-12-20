@@ -25,7 +25,7 @@
  INDEXING (once, local)                               ANSWERING (every question, local or Streamlit Cloud)
  ┌──────────────┐ service ┌─────────────┐            ┌──────────┐  embed   ┌──────────┐  top 5  ┌─────────────────────────┐
  │ Google Drive │ account │ drive_loader│  chunk +   │ question │ ───────▶ │ chroma_db│ ──────▶ │ gemini-3.8-flash         │
- │ folder       │ ──────▶ │ (text)      │ ─ embed ─▶ └──────────┘          │ (86      │         │  └ daily quota used up → │
+ │ folder       │ ──────▶ │ (text)      │ ─ embed ─▶ └──────────┘          │ (89      │         │  └ daily quota used up → │
  └──────────────┘         └─────────────┘     │                           │  chunks) │         │    gemini-3.5-flash-lite  │
                                               └──────── writes ─────────▶ └──────────┘         └────────────┬────────────┘
                                                                                                              ▼
@@ -69,8 +69,9 @@ One persistent collection, `drive_docs`, in `chroma_db/`:
 | `embedding` | `gemini-embedding-001`, `RETRIEVAL_DOCUMENT`, 3072 dimensions |
 | `metadata.source` | Drive file name, for example `BAKA - Privacy Policy` |
 
-Current contents: 86 chunks. Terms & Conditions has 42, Refunds &
-Cancellation 24 and Privacy Policy 20.
+Current contents: 89 chunks: 86 text chunks plus 3 table chunks (one per
+table, see [02](docs/02_pipeline.md)). Terms & Conditions has 42, Refunds &
+Cancellation 26 and Privacy Policy 21.
 
 ---
 
@@ -87,7 +88,7 @@ Trace step shapes:
 
 ```python
 {"step": "embed",    "seconds": 0.72, "model": "gemini-embedding-001", "dimensions": 3072}
-{"step": "retrieve", "seconds": 0.17, "index_size": 86, "top_k": 5,
+{"step": "retrieve", "seconds": 0.17, "index_size": 89, "top_k": 5,
  "hits": [{"source": "...", "distance": 0.595, "text": "..."}, ...]}
 {"step": "generate", "seconds": 0.9,  "model": "gemini-3.5-flash-lite", "fallback": True}
 ```

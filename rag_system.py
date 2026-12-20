@@ -8,7 +8,7 @@ from google import genai
 from google.genai import errors
 from google.genai import types
 
-from chunking import chunk_text
+from chunking import chunk_text, table_chunks
 
 load_dotenv()
 logging.getLogger("google_genai.models").setLevel(logging.ERROR)
@@ -100,8 +100,10 @@ def build_index():
 
     chunks = []
     metadatas = []
-    for name, text in documents:
+    for name, text, markdown in documents:
         file_chunks = chunk_text(text, chunk_size=400, chunk_overlap=80)
+        if markdown:
+            file_chunks += table_chunks(name.strip(), markdown)
         chunks.extend(file_chunks)
         metadatas.extend({"source": name} for _ in file_chunks)
 
